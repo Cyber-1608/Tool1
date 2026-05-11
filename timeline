@@ -1,0 +1,46 @@
+# Project Timeline
+
+## [2026-02-23] - UI Responsiveness and Interface Selection Refactor
+
+### Problem:
+- **Interface Selection:** The application was using raw interface lists (often GUIDs on Windows), which were non-intuitive and often led to selecting the wrong adapter, resulting in no packets being captured.
+- **Application Crash on Stop:** Clicking "Stop Sniffing" would freeze or crash the app. This happened because `sniffer_thread.wait()` was called in the main UI thread while Scapy's `sniff()` function was blocked waiting for the next packet. If no packets arrived, the filter couldn't trigger, and the UI remained locked.
+
+### Improvement:
+- **Descriptive Interfaces:** Switched to `scapy.all.conf.ifaces` to display friendly names (e.g., "Wi-Fi", "Ethernet") alongside their IP addresses. A mapping (`iface_map`) was added to ensure the correct internal name is passed to the sniffer.
+- **Non-Blocking Stop:** 
+    - Added a `timeout=1` parameter to the `sniff()` call within a `while self._running` loop. This ensures the thread checks the "running" flag at least once per second even if no traffic is captured.
+    - Removed `self.wait()` from the GUI thread's `stop_sniffing` method. Instead, the UI now listens for the thread's `finished` signal to re-enable buttons, preventing the application from hanging.
+- **UI Feedback:** Added "Stopping..." state to the stop button to give the user immediate feedback while the thread gracefully shuts down.
+
+## [2026-02-23] - Wireshark-Style Data Representation
+
+### Problem:
+- **Limited Data:** The packet table only showed basic IP information and missed many protocol details.
+- **Inconsistent Addressing:** Source and Destination columns were restricted to IPs, failing to show MAC addresses for ARP or non-IP traffic.
+
+### Improvement:
+- **Enhanced Parsing:** Improved the `add_packet_to_table` logic to intelligently extract Source/Destination based on the highest available layer (MAC for Ethernet/ARP, IP for IPv4/IPv6).
+- **Detailed Protocol Info:** Added specific parsing for TCP (Flags, Seq, Ack), UDP (Length), ICMP, and ARP.
+- **Wireshark Parity:** The "Info" column now provides a summary that mirrors Wireshark's style, making it easier to analyze traffic at a glance.
+
+## [2026-02-23] - PCAP Export Feature
+
+### Problem:
+- **No Persistence:** Captured data was lost as soon as the application was closed or the display was cleared, preventing detailed post-analysis in tools like Wireshark.
+
+### Improvement:
+- **Session Buffering:** Added a `captured_packets` list that stores the full Scapy objects for the entire duration of a sniffing session.
+- **Standard Export:** Integrated `wrpcap` to allow users to export the captured traffic into industry-standard `.pcap` files.
+- **User Interface:** Added a "Save to PCAP" button and a standard system file dialog for easy saving.
+
+## [2026-02-23] - Performance Optimization & UI Batching
+
+### Problem:
+- **GUI Lag:** High-traffic networks (1k+ packets/sec) flooded the main thread with UI update requests, making the "Stop" button unresponsive and the app feel "frozen."
+- **Congestion:** Updating a `QTableWidget` for every single packet is computationally expensive.
+
+### Improvement:
+- **Packet Buffering:** Introduced a `collections.deque` to act as a thread-safe buffer between the sniffer and the UI.
+- **Batch Processing:** Added a `QTimer` that updates the UI every 100ms. It pulls packets from the buffer in chunks (up to 100 at a time), significantly reducing the overhead on the main event loop.
+- **Responsive Stopping:** By decoupling the capture from the display, the GUI thread remains free to handle user clicks (like "Stop Sniffing") even during heavy traffic.
